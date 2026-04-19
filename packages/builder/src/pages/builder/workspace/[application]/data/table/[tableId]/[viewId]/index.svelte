@@ -27,12 +27,26 @@
   import { DB_TYPE_EXTERNAL } from "@/constants/backend"
   import ProductionBlankState from "@/components/backend/DataTable/blankstates/ProductionBlankState.svelte"
   import { publishTableToProduction } from "@/utils/publishTableToProduction"
+  import { onDestroy, onMount } from "svelte"
+  import { get } from "svelte/store"
 
   let generateButton: GridGenerateButton
   let missingProductionDefinition = false
   let previousTableId: string | undefined
   let tablePublishing = false
   let prodRefreshKey = 0
+
+  let hasMounted = false
+  let initialSortColumn: string | null | undefined = undefined
+  let initialSortOrder: string | undefined = undefined
+  let initialFilter: any = undefined
+  let gridSortUnsubscribe: (() => void) | null = null
+  let gridFilterUnsubscribe: (() => void) | null = null
+  let gridContext: any = null
+
+  const setGridContext = (ctx: any) => {
+    gridContext = ctx
+  }
 
   $: view = $viewsV2.selected
   $: calculation = view?.type === ViewV2Type.CALCULATION
@@ -119,6 +133,142 @@
     }
     tablePublishing = false
   }
+
+  const normaliseSortOrder = (value: string | null): string | null => {
+    if (value === "ascending" || value === "descending") {
+      return value
+    }
+    if (value === "asc") {
+      return "ascending"
+    }
+    if (value === "desc") {
+      return "descending"
+    }
+    return null
+  }
+
+  const readUrlState = () => {
+    if (typeof window === "undefined") {
+      return {
+        sort: null as string | null,
+        order: null as string | null,
+      }
+    }
+    const params = new URLSearchParams(window.location.search)
+    const sort = params.get("sort")
+    const order = normaliseSortOrder(params.get("order"))
+    return { sort, order }
+  }
+
+  const writeUrlState = () => {
+    if (!hasMounted || !gridContext || typeof window === "undefined") {
+      return
+    }
+
+    const params = new URLSearchParams(window.location.search)
+    const $sort = get(gridContext.sort)
+
+    if (!$sort) {
+      return
+    }
+
+    const sortColumn = $sort.column
+    const sortOrder = $sort.order
+
+    if (!sortColumn) {
+      params.delete("sort")
+      params.delete("order")
+    } else {
+      params.set("sort", sortColumn)
+      params.set("order", sortOrder)
+    }
+
+    const query = params.toString()
+    const next = `${window.location.pathname}${query ? `?${query}` : ""}`
+    history.replaceState({}, "", next)
+  }
+
+  const getFilterStorageKey = () => {
+    return `budibase-view-filter-${id}`
+  }
+
+  const readFilterState = () => {
+    if (typeof window === "undefined" || !id) {
+      return undefined
+    }
+    try {
+      const key = getFilterStorageKey()
+      const stored = localStorage.getItem(key)
+      if (stored) {
+        return JSON.parse(stored)
+      }
+    } catch (e) {
+      console.error("Failed to read filter state from localStorage", e)
+    }
+    return undefined
+  }
+
+  const writeFilterState = (filter: any) => {
+    if (typeof window === "undefined" || !id) {
+      return
+    }
+    try {
+      const key = getFilterStorageKey()
+      if (filter && Object.keys(filter).length > 0) {
+        localStorage.setItem(key, JSON.stringify(filter))
+      } else {
+        localStorage.removeItem(key)
+      }
+    } catch (e) {
+      console.error("Failed to write filter state to localStorage", e)
+    }
+  }
+
+  const syncGridState = () => {
+    if (!gridContext) {
+      return
+    }
+
+    gridSortUnsubscribe?.()
+    gridSortUnsubscribe = null
+    gridFilterUnsubscribe?.()
+    gridFilterUnsubscribe = null
+
+    if (gridContext.sort?.subscribe) {
+      gridSortUnsubscribe = gridContext.sort.subscribe(() => {
+        writeUrlState()
+      })
+    }
+
+    if (gridContext.filter?.subscribe) {
+      gridFilterUnsubscribe = gridContext.filter.subscribe(($filter) => {
+        writeFilterState($filter)
+      })
+    }
+  }
+
+  $: if (gridContext && hasMounted) {
+    syncGridState()
+  }
+
+  onMount(() => {
+    const { sort, order } = readUrlState()
+    if (sort) {
+      initialSortColumn = sort
+    }
+    if (order) {
+      initialSortOrder = order
+    }
+
+    initialFilter = readFilterState()
+
+    hasMounted = true
+  })
+
+  onDestroy(() => {
+    gridSortUnsubscribe?.()
+    gridFilterUnsubscribe?.()
+  })
 </script>
 
 {#key `${$dataEnvironmentStore.mode}-${prodRefreshKey}`}
@@ -133,8 +283,12 @@
       aiEnabled={$aiStore.aiEnabled}
       showAvatars={false}
       externalClipboard={externalClipboardData}
+      initialFilter={initialFilter}
+      initialSortColumn={initialSortColumn}
+      initialSortOrder={initialSortOrder}
       on:updatedatasource={handleGridViewUpdate}
       on:definitionMissing={handleDefinitionMissing}
+      on:gridready={(e) => setGridContext(e.detail)}
       isCloud={$admin.cloud}
       buttonsCollapsed
     >
