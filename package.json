@@ -141,7 +141,7 @@
     "@types/koa": "3.0.1"
   },
   "engines": {
-    "node": ">=22.0.0 <23.0.0"
+    "node": ">=22.0.0"
   },
   "dependencies": {
     "@fullcalendar/core": "^6.1.20",
