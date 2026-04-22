@@ -6,7 +6,7 @@ const coreBuild = require("../../../scripts/build")
 const dir = join(__dirname, "..")
 const entryPath = join(dir, "src")
 const outfilePath = join(dir, "dist")
-const externals = ["botbuilder"]
+const externals = ["botbuilder", "@aws-sdk/lib-storage", "@aws-sdk/client-s3", "@smithy/abort-controller", "@smithy/middleware-endpoint", "@smithy/smithy-client"]
 
 /**
  * The reasoning for this is that now our built version is simple
